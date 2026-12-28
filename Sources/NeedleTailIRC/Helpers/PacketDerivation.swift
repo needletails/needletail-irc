@@ -760,6 +760,8 @@ public actor PacketBuilder {
         guard groupIndex < packets.count else { return .none }
         let groupPackets = packets[groupIndex]
         guard let first = groupPackets.first else { return .none }
+        // Too few pieces to be complete: skip building the sets on every arrival.
+        guard groupPackets.count >= first.totalParts else { return .none }
         
         // Require the exact part-number set {1...totalParts}, not merely matching count.
         let partNumbers = Set(groupPackets.map(\.partNumber))
