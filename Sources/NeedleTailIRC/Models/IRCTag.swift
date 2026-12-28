@@ -67,13 +67,19 @@ public struct IRCTag: Hashable, Codable, Sendable {
     //  - \n => LF
     //  - \\ => \
     public static func ircv3EscapeTagValue(_ value: String) -> String {
-        // Order matters: escape backslash first.
-        var out = value.replacingOccurrences(of: "\\", with: "\\\\")
-        out = out.replacingOccurrences(of: ";", with: "\\:")
-        out = out.replacingOccurrences(of: " ", with: "\\s")
-        out = out.replacingOccurrences(of: "\r", with: "\\r")
-        out = out.replacingOccurrences(of: "\n", with: "\\n")
-        return out
+        var out: [UInt8] = []
+        out.reserveCapacity(value.utf8.count + 8)
+        for byte in value.utf8 {
+            switch byte {
+            case UInt8(ascii: "\\"): out += [UInt8(ascii: "\\"), UInt8(ascii: "\\")]
+            case UInt8(ascii: ";"): out += [UInt8(ascii: "\\"), UInt8(ascii: ":")]
+            case UInt8(ascii: " "): out += [UInt8(ascii: "\\"), UInt8(ascii: "s")]
+            case UInt8(ascii: "\r"): out += [UInt8(ascii: "\\"), UInt8(ascii: "r")]
+            case UInt8(ascii: "\n"): out += [UInt8(ascii: "\\"), UInt8(ascii: "n")]
+            default: out.append(byte)
+            }
+        }
+        return String(decoding: out, as: UTF8.self)
     }
 
     public static func ircv3UnescapeTagValue(_ value: String) -> String {
