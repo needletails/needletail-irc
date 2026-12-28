@@ -20,7 +20,7 @@ struct TagEscapingTests {
 
     @Test("Escapes as five replacements in turn would, and unescapes to the same value")
     func sameAsReplacing() {
-        let pieces = ["", "a", "\\", ";", " ", "\r", "\n", "\r\n", ":", "s", "é", "👩‍👩‍👧", "\u{0}", "=", "日本"]
+        let pieces = ["", "a", "\\", ";", " ", "\r", "\n", "\r\n", ":", "s", "é", "👩‍👩‍👧", "\u{0}", "=", "日本", "\u{301}", "e\u{301}"]
         for first in pieces {
             for second in pieces {
                 for third in pieces {
@@ -33,11 +33,12 @@ struct TagEscapingTests {
         }
     }
 
-    @Test("No byte that ends a tag or a line is left, even under a combining mark")
-    func nothingLeaks() {
-        for value in [";\u{301}", " \u{301}", "\r\n;", "a\r\n QUIT"] {
-            let escaped = IRCTag.ircv3EscapeTagValue(value)
-            #expect(!escaped.utf8.contains { [0x3B, 0x20, 0x0D, 0x0A].contains($0) }, "\(value.debugDescription)")
+    @Test("A value comes back whole from an encoded line, also under a combining mark")
+    func throughAWholeLine() throws {
+        for value in [";\u{301}", " \u{301}", "\\\u{301}", "\r\n;", "a\r\n QUIT", "two words; and more\\", "plain"] {
+            let message = IRCMessage(command: .ping(server: "a", server2: nil), tags: [IRCTag(key: "k", value: value)])
+            let parsed = try NeedleTailIRCParser.parseMessage(NeedleTailIRCEncoder.encode(value: message))
+            #expect(parsed.tags?.first?.value == value, "\(value.debugDescription)")
         }
     }
 }
