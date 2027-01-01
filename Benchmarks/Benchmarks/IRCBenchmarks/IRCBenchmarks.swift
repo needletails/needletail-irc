@@ -24,6 +24,18 @@ let benchmarks: @Sendable () -> Void = {
         command: .privMsg([.nick(bob)], "Are we still on for lunch?"),
         tags: [IRCTag(key: "msgid", value: "5B0E3C1A"), IRCTag(key: "time", value: "2026-12-27T18:00:00.000Z")])
 
+    // What a send does: the checks and the line, as the socket encoder writes it. The list is the
+    // notice a server sends to everyone when someone goes offline with 100 still online.
+    let online = IRCMessage(
+        origin: "server.example",
+        command: .numeric(.replyISON, (0..<100).map { "user\($0)_\(UUID().uuidString)" }),
+        tags: [IRCTag(key: "packet-metadata", value: UUID().uuidString)])
+    for (name, message) in [("a short line", short), ("a line with tags", tagged), ("a list of 100 online", online)] {
+        Benchmark("Check and write \(name)", configuration: .init(scalingFactor: .kilo)) { benchmark in
+            for _ in benchmark.scaledIterations { blackHole(try message.wireLine()) }
+        }
+    }
+
     for (name, message) in [("a short line", short), ("a line with tags", tagged)] {
         let line = NeedleTailIRCEncoder.encode(value: message)
         Benchmark("Encode \(name)", configuration: .init(scalingFactor: .kilo)) { benchmark in

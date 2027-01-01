@@ -47,9 +47,9 @@ extension IRCMessage: IRCWireEncodable {
     ///   than dropping it. Callers that need to know this happened can compare `wireLine()`
     ///   against `NeedleTailIRCEncoder.encode(value:)`.
     public func wireLine() throws -> String {
-        try validateWireLine()
-
-        let line = Self.removingForbiddenScalars(NeedleTailIRCEncoder.encode(value: self))
+        // One encoding serves the check and the line: the checked command part, behind its prefix.
+        let parts = try checkedParts(withPrefix: true)
+        let line = Self.removingForbiddenScalars(parts.prefix + parts.core)
         guard !line.isEmpty else {
             throw IRCMessageGeneratorError.emptyCommandRejected
         }
@@ -61,6 +61,9 @@ extension IRCMessage: IRCWireEncodable {
         // Operate on scalars, not Characters: "\r\n" is a single grapheme cluster and would
         // slip past a Character-level comparison, leaving a terminator inside the line
         // (i.e. an IRC command injection vector).
+        // Nearly every line has none of them, and taking them out rebuilds the whole string. All three
+        // are single bytes in UTF-8 and never part of a longer character, so the bytes can be asked.
+        guard line.utf8.contains(where: { $0 == 0 || $0 == 0x0D || $0 == 0x0A }) else { return line }
         var line = line
         line.unicodeScalars.removeAll { $0 == "\0" || $0 == "\r" || $0 == "\n" }
         return line
@@ -69,6 +72,12 @@ extension IRCMessage: IRCWireEncodable {
     /// The checks ``wireLine()`` documents, without encoding the tags. `sendAndFlushMessage` runs
     /// them before writing, so an invalid line throws before it reaches the NIO pipeline.
     func validateWireLine() throws {
+        _ = try checkedParts(withPrefix: false)
+    }
+
+    /// Runs the checks and returns the encoding they were made on. Without `withPrefix` the tags
+    /// and origin are not encoded and the prefix is empty.
+    private func checkedParts(withPrefix: Bool) throws -> (prefix: String, core: String) {
         switch command {
         case .join(let channels, _) where channels.isEmpty,
              .part(let channels) where channels.isEmpty,
@@ -123,14 +132,14 @@ extension IRCMessage: IRCWireEncodable {
             }
         }
         // Count what a receiver will see. Tags and origin don't change it, so leave them out.
-        guard let line = try? NeedleTailIRCParser.tokenize(
-            NeedleTailIRCEncoder.encode(value: IRCMessage(target: target, command: command))
-        ) else {
+        let parts = NeedleTailIRCEncoder.encodeParts(value: self, withPrefix: withPrefix)
+        guard let line = try? NeedleTailIRCParser.tokenize(parts.core) else {
             throw IRCMessageGeneratorError.invalidParameter
         }
         guard line.parameters.count <= Self.maxParameters else {
             throw IRCMessageGeneratorError.tooManyParameters
         }
+        return parts
     }
 
     /// Caller strings the encoder writes as middle parameters, where a space, an empty value or
