@@ -8,7 +8,7 @@ on:
     branches: [ main ]
 
 env:
-  SWIFT_VERSION: 6.4.x-snapshot
+  SWIFT_VERSION: 6.4.4
 
 jobs:
   linux:
