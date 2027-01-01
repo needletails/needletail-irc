@@ -102,11 +102,26 @@ public struct NeedleTailIRCEncoder: Sendable {
     /// - Parameter value: The `IRCMessage` to be encoded.
     /// - Returns: A properly formatted IRC protocol string.
     public static func encode(value: IRCMessage) -> String {
+        let parts = encodeParts(value: value)
+        var line = parts.prefix + parts.core
+        // With nothing after the prefix, the spaces that end the prefix are dropped too.
+        if parts.core.isEmpty {
+            while line.last == Character(Constants.space.rawValue) { line.removeLast() }
+        }
+        return line
+    }
+
+    /// The line in two parts: `prefix` holds the tags and the origin, `core` the command and its
+    /// parameters. `core` is what the encoder writes for the same message without tags and origin,
+    /// so a caller can check it and then write `prefix + core` without encoding twice.
+    ///
+    /// - Parameter withPrefix: `false` leaves the tags and origin unencoded and returns an empty prefix.
+    static func encodeParts(value: IRCMessage, withPrefix: Bool = true) -> (prefix: String, core: String) {
         var components = [String]()
         let command = value.command.commandAsString
         
         // Encode message tags, if any
-        if let tags = value.tags, !tags.isEmpty {
+        if withPrefix, let tags = value.tags, !tags.isEmpty {
             // IRCv3 tags are encoded with a single leading '@' and ';' separators:
             //   @k1=v1;k2=v2 <command> ...
             // Historically this SDK emitted '@' before every tag; the parser now tolerates both,
@@ -119,9 +134,11 @@ public struct NeedleTailIRCEncoder: Sendable {
         }
         
         // Encode the origin of the message
-        if let origin = value.origin, !origin.isEmpty {
+        if withPrefix, let origin = value.origin, !origin.isEmpty {
             components.append("\(Constants.colon.rawValue)\(origin)\(Constants.space.rawValue)")
         }
+        let prefix = components.joined()
+        components.removeAll(keepingCapacity: true)
         
         // Append the command to the components
         components.append(command)
@@ -164,7 +181,7 @@ public struct NeedleTailIRCEncoder: Sendable {
         case .join(let channels, let keys):
             // Prevent emitting JOIN with zero channels
             guard !channels.isEmpty else {
-                return ""
+                return ("", "")
             }
             components.append(create(arguments: channels.lazy.map { $0.stringValue }, buildWithComma: true))
             if let keys = keys {
@@ -414,11 +431,11 @@ public struct NeedleTailIRCEncoder: Sendable {
         }
         // Drop the separator spaces a case leaves when it writes no parameters. A trailing
         // parameter ends the line and is kept verbatim, spaces included (RFC 2812 §2.3.1).
-        var line = components.joined()
+        var core = components.joined()
         if !components[parametersStart...].joined().contains("\(Constants.space.rawValue)\(Constants.colon.rawValue)") {
-            while line.last == Character(Constants.space.rawValue) { line.removeLast() }
+            while core.last == Character(Constants.space.rawValue) { core.removeLast() }
         }
-        return line
+        return (prefix, core)
     }
 
     /// RFC 2812 §3.1.3 `USER` mode: bit 2 asks for `w`, bit 3 for `i`. Other modes can't be set here.
